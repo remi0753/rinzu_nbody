@@ -1,0 +1,235 @@
+import rinzu.list;
+import rinzu.number as number;
+import rinzu.process;
+import rinzu.stdio;
+import rinzu.string;
+
+let usage = "usage: nbody STEPS (a nonnegative integer)";
+
+error InvalidIndex {}
+
+class Body {
+    x: Float,
+    y: Float,
+    z: Float,
+    vx: Float,
+    vy: Float,
+    vz: Float,
+    const mass: Float
+}
+
+fn solarMass() -> Float {
+    let pi = 3.141592653589793;
+    return 4.0 * pi * pi;
+}
+
+fn planet(x: Float, y: Float, z: Float, vx: Float, vy: Float, vz: Float, mass: Float) -> Body {
+    let daysPerYear = 365.24;
+    return Body(
+        x: x,
+        y: y,
+        z: z,
+        vx: vx * daysPerYear,
+        vy: vy * daysPerYear,
+        vz: vz * daysPerYear,
+        mass: mass * solarMass()
+    );
+}
+
+fn solarSystem() -> List<Body> {
+    return [
+        planet(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        // Jupiter
+        planet(
+            4.84143144246472090,
+            -1.16032004402742839,
+            -0.103622044471123109,
+            0.00166007664274403694,
+            0.00769901118419740425,
+            -0.0000690460016972063023,
+            0.000954791938424326609
+        ),
+        // Saturn
+        planet(
+            8.34336671824457987,
+            4.12479856412430479,
+            -0.403523417114321381,
+            -0.00276742510726862411,
+            0.00499852801234917238,
+            0.0000230417297573763929,
+            0.000285885980666130812
+        ),
+        // Uranus
+        planet(
+            12.8943695621391310,
+            -15.1111514016986312,
+            -0.223307578892655734,
+            0.00296460137564761618,
+            0.00237847173959480950,
+            -0.0000296589568540237556,
+            0.0000436624404335156298
+        ),
+        // Neptune
+        planet(
+            15.3796971148509165,
+            -25.9193146099879641,
+            0.179258772950371181,
+            0.00268067772490389322,
+            0.00162824170038242295,
+            -0.0000951592275491875870,
+            0.0000515138902046611451
+        )
+    ];
+}
+
+fn at<T>(values: List<T>, index: Int) throws(InvalidIndex) -> T {
+    switch rinzu.list.get(values, index) {
+        case Option.Some(value): {
+            return value;
+        }
+        case Option.None: {
+            throw InvalidIndex(message: "n-body index out of bounds");
+        }
+    }
+}
+
+fn offsetMomentum(bodies: List<Body>) {
+    var px = 0.0;
+    var py = 0.0;
+    var pz = 0.0;
+    for body in bodies {
+        px = px + body.vx * body.mass;
+        py = py + body.vy * body.mass;
+        pz = pz + body.vz * body.mass;
+    }
+    let sun = at(bodies, 0);
+    let mass = solarMass();
+    sun.vx = -px / mass;
+    sun.vy = -py / mass;
+    sun.vz = -pz / mass;
+}
+
+fn advance(bodies: List<Body>, steps: Int) {
+    let dt = 0.01;
+    let count = rinzu.list.length(bodies);
+    var step = 0;
+    while step < steps {
+        var i = 0;
+        while i < count - 1 {
+            let a = at(bodies, i);
+            let x = a.x;
+            let y = a.y;
+            let z = a.z;
+            let mass = a.mass;
+            var vx = a.vx;
+            var vy = a.vy;
+            var vz = a.vz;
+            var j = i + 1;
+            while j < count {
+                let b = at(bodies, j);
+                let dx = x - b.x;
+                let dy = y - b.y;
+                let dz = z - b.z;
+                let squared = dx * dx + dy * dy + dz * dz;
+                let magnitude = dt / (squared * number.sqrt(squared));
+                let aScale = b.mass * magnitude;
+                let bScale = mass * magnitude;
+                vx = vx - dx * aScale;
+                vy = vy - dy * aScale;
+                vz = vz - dz * aScale;
+                b.vx = b.vx + dx * bScale;
+                b.vy = b.vy + dy * bScale;
+                b.vz = b.vz + dz * bScale;
+                j = j + 1;
+            }
+            a.vx = vx;
+            a.vy = vy;
+            a.vz = vz;
+            i = i + 1;
+        }
+        for body in bodies {
+            body.x = body.x + dt * body.vx;
+            body.y = body.y + dt * body.vy;
+            body.z = body.z + dt * body.vz;
+        }
+        step = step + 1;
+    }
+}
+
+fn energy(bodies: List<Body>) -> Float {
+    var total = 0.0;
+    let count = rinzu.list.length(bodies);
+    var i = 0;
+    while i < count {
+        let a = at(bodies, i);
+        total = total + 0.5 * a.mass * (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz);
+        var j = i + 1;
+        while j < count {
+            let b = at(bodies, j);
+            let dx = a.x - b.x;
+            let dy = a.y - b.y;
+            let dz = a.z - b.z;
+            let distance = number.sqrt(dx * dx + dy * dy + dz * dz);
+            total = total - a.mass * b.mass / distance;
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+fn roundedBillionths(value: Float) -> Int {
+    let scaled = number.abs(value) * 1000000000.0 + 0.5;
+    // Float-to-Int conversion requires an exact integer. Find the floor by comparison.
+    var low = 0;
+    var high = 1;
+    while Float(high) <= scaled {
+        high = high * 2;
+    }
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if Float(middle) <= scaled {
+            low = middle;
+        }
+        else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+fn writeEnergy(value: Float) {
+    let n = roundedBillionths(value);
+    let whole = number.formatInt(n / 1000000000);
+    var fraction = number.formatInt(n % 1000000000);
+    while rinzu.string.length(fraction) < 9 {
+        fraction = f"0{fraction}";
+    }
+    if value < 0.0 {
+        rinzu.stdio.writeLine(f"-{whole}.{fraction}");
+    }
+    else {
+        rinzu.stdio.writeLine(f"{whole}.{fraction}");
+    }
+}
+
+fn main() {
+    try {
+        let args = rinzu.process.arguments();
+        if rinzu.list.length(args) != 1 {
+            panic(usage);
+        }
+        let steps = number.parseInt(at(args, 0));
+        if steps < 0 {
+            panic(usage);
+        }
+        let bodies = solarSystem();
+        offsetMomentum(bodies);
+        writeEnergy(energy(bodies));
+        advance(bodies, steps);
+        writeEnergy(energy(bodies));
+    }
+    catch problems {
+        panic(f"n-body failed: {problems}");
+    }
+}
